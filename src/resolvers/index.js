@@ -1,6 +1,6 @@
 import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
-import { buildWeeklyFocus, isoDateInTimeZone, shiftIsoDate } from './focus';
+import { buildFocusOverview, isoDateInTimeZone, shiftIsoDate } from './focus';
 
 /*
  * Backend for the Focus Guard dashboard gadget.
@@ -12,7 +12,10 @@ import { buildWeeklyFocus, isoDateInTimeZone, shiftIsoDate } from './focus';
 const resolver = new Resolver();
 
 // How far back we look, in days. The JQL below and the day window both use it.
-const WINDOW_DAYS = 7;
+const WINDOW_DAYS = 14;
+
+// Length of one "week" in the overview (this week vs last week).
+const WEEK_DAYS = 7;
 
 // Page size for the issue search (the maximum the spec asks for).
 const SEARCH_PAGE_SIZE = 100;
@@ -51,7 +54,7 @@ const requestJiraAsUser = async (path, options = {}) => {
 };
 
 /**
- * Search every issue updated in the last 7 days, including its changelog.
+ * Search every issue updated in the last 14 days, including its changelog.
  *
  * Note: the enhanced search endpoint (POST /rest/api/3/search/jql) paginates
  * with `nextPageToken` rather than `startAt` (Atlassian removed `startAt` from
@@ -116,22 +119,28 @@ const getFullHistories = async (issue) => {
 };
 
 /**
- * getWeeklyFocus: the user's own Jira activity for the last 7 days, turned into
- * a fragmentation score. Read-only. See focus.js for the scoring rules.
+ * getFocusOverview: everything the gadget shows, from ONE 14-day fetch:
+ *   me          the viewer's own week (same shape as spec 01)
+ *   meLastWeek  the viewer's previous week, for the comparison
+ *   team        team-wide aggregates only (never per-person data)
+ *   focusBlocks two suggested 2-hour blocks + whether they came from data
+ * Read-only. See focus.js for the scoring rules.
  *
+ * Runs as the viewing user, so team numbers only cover issues the viewer can see.
  * Never throws: on failure it returns `{ error: <short message> }` so the
  * gadget can display the problem instead of crashing.
  */
-resolver.define('getWeeklyFocus', async () => {
+resolver.define('getFocusOverview', async () => {
   try {
-    // 1. Who is looking at the gadget? We need their accountId to keep only
-    //    their own changelog entries, and their time zone to define "today".
+    // 1. Who is looking at the gadget? We need their accountId to pick out
+    //    their own events, and their time zone to define "today".
     const me = await requestJiraAsUser(route`/rest/api/3/myself`);
 
-    // The week is the 7 calendar days ending today (in the user's time zone).
+    // "This week" is the 7 calendar days ending today (viewer's time zone);
+    // "last week" is the 7 days before that. Together: the 14-day window.
     const now = new Date();
     const weekEnd = isoDateInTimeZone(now, me.timeZone);
-    const weekStart = shiftIsoDate(weekEnd, -(WINDOW_DAYS - 1));
+    const weekStart = shiftIsoDate(weekEnd, -(WEEK_DAYS - 1));
     const cutoff = new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
     // 2. Issues updated in the window, each with its full changelog.
@@ -141,7 +150,7 @@ resolver.define('getWeeklyFocus', async () => {
     }
 
     // 3-8. Pure computation, kept in a separate module so it is easy to read.
-    return buildWeeklyFocus({
+    return buildFocusOverview({
       accountId: me.accountId,
       displayName: me.displayName,
       issues,
@@ -150,7 +159,7 @@ resolver.define('getWeeklyFocus', async () => {
       cutoff,
     });
   } catch (error) {
-    console.error('getWeeklyFocus failed', error);
+    console.error('getFocusOverview failed', error);
     return { error: error.message || 'Could not load your Jira activity.' };
   }
 });
