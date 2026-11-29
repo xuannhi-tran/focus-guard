@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import ForgeReconciler, { Heading, Stack, Text, Strong, Em } from '@forge/react';
+import ForgeReconciler, {
+  BarChart,
+  Em,
+  Heading,
+  Inline,
+  Lozenge,
+  ProgressBar,
+  SectionMessage,
+  Stack,
+  Strong,
+  Text,
+} from '@forge/react';
 import { invoke } from '@forge/bridge';
 
 /*
@@ -15,6 +26,27 @@ const scoreLabel = (score) => {
   if (score >= 30) return 'Moderate';
   return 'Low';
 };
+
+/** Lozenge colour for each band (success = green, warning = yellow, danger = red). */
+const LOZENGE_APPEARANCE = { Low: 'success', Moderate: 'warning', High: 'danger' };
+
+/**
+ * ProgressBar colour for each band. The installed ProgressBar only supports
+ * 'default' (blue), 'success' (green) and 'inverse', so it has no yellow or red:
+ * Low is green, the other bands keep the default colour. The Lozenge next to the
+ * bar carries the exact band colour.
+ */
+const PROGRESS_APPEARANCE = { Low: 'success', Moderate: 'default', High: 'default' };
+
+/** A single stat: a bold number with a small label underneath. */
+const Stat = ({ value, label }) => (
+  <Stack space="space.0">
+    <Text size="large">
+      <Strong>{value}</Strong>
+    </Text>
+    <Text size="small">{label}</Text>
+  </Stack>
+);
 
 /** Format minutes as "<hours>h <minutes>m". */
 const formatHoursMinutes = (totalMinutes) => {
@@ -40,6 +72,9 @@ const MyFocus = ({ me, focusBlocks }) => {
   }
 
   const { totals } = me;
+  const band = scoreLabel(totals.score);
+  // Distinct contexts across the whole week (union of every day's contexts).
+  const weekContexts = new Set(me.days.flatMap((day) => day.contexts));
   // The resolver returns days oldest first; show the most recent day first.
   const daysNewestFirst = [...me.days].reverse();
 
@@ -54,16 +89,33 @@ const MyFocus = ({ me, focusBlocks }) => {
   return (
     <Stack space="space.100">
       <Heading as="h3">My Focus — this week</Heading>
-      <Text size="large">
-        <Strong>
-          Fragmentation score: {totals.score}/100 ({scoreLabel(totals.score)})
-        </Strong>
-      </Text>
+      {/* Score hero: the exact score line, a band Lozenge, then a bar filled to score/100. */}
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Text size="large">
+          <Strong>
+            Fragmentation score: {totals.score}/100 ({band})
+          </Strong>
+        </Text>
+        <Lozenge appearance={LOZENGE_APPEARANCE[band]} isBold>
+          {band}
+        </Lozenge>
+      </Inline>
+      <ProgressBar
+        value={totals.score / 100}
+        appearance={PROGRESS_APPEARANCE[band]}
+        ariaLabel={`Fragmentation score ${totals.score} out of 100`}
+      />
+      {/* Stat row; shouldWrap lets it drop to a second line instead of overflowing. */}
+      <Inline space="space.300" shouldWrap>
+        <Stat value={totals.switches} label="switches" />
+        <Stat value={weekContexts.size} label="contexts" />
+        <Stat value={formatHoursMinutes(totals.lostMinutes)} label="lost" />
+      </Inline>
       <Text>
         Estimated focus lost: {formatHoursMinutes(totals.lostMinutes)} ({totals.switches} switches)
       </Text>
       {highDays.length > 0 && (
-        <Stack space="space.050">
+        <SectionMessage appearance="warning">
           {todayIsHigh && (
             <Text>
               <Strong>
@@ -82,8 +134,17 @@ const MyFocus = ({ me, focusBlocks }) => {
               Suggested focus block: {firstBlock.start}–{firstBlock.end}.
             </Text>
           )}
-        </Stack>
+        </SectionMessage>
       )}
+      {/* Daily scores, oldest first; the text lines below carry the exact numbers. */}
+      <BarChart
+        data={me.days.map((day) => ({ date: day.date, score: day.score }))}
+        xAccessor="date"
+        yAccessor="score"
+        title="Daily fragmentation score"
+        height={200}
+        hideMenu
+      />
       {daysNewestFirst.map((day) => (
         <Text key={day.date}>
           {day.date} — {day.contexts.length} contexts, {day.switches} switches, {day.lostMinutes} min lost
@@ -108,11 +169,21 @@ const TeamSection = ({ team }) => (
       <>
         <Text>Members active: {team.memberCount}</Text>
         <Text>Average score: {team.averageScore}/100</Text>
+        <ProgressBar
+          value={team.averageScore / 100}
+          appearance={PROGRESS_APPEARANCE[scoreLabel(team.averageScore)]}
+          ariaLabel={`Team average score ${team.averageScore} out of 100`}
+        />
         <Text>Total switches: {team.totalSwitches}</Text>
         <Text>Estimated focus lost: {formatHoursMinutes(team.totalLostMinutes)}</Text>
         <Text>
           High / Moderate / Low: {team.bandCounts.high} / {team.bandCounts.moderate} / {team.bandCounts.low}
         </Text>
+        <Inline space="space.100" shouldWrap>
+          <Lozenge appearance="danger">High {team.bandCounts.high}</Lozenge>
+          <Lozenge appearance="warning">Moderate {team.bandCounts.moderate}</Lozenge>
+          <Lozenge appearance="success">Low {team.bandCounts.low}</Lozenge>
+        </Inline>
         <Text size="small">
           <Em>Team totals only — no individual scores are shown.</Em>
         </Text>
@@ -127,7 +198,9 @@ const FocusBlocksSection = ({ focusBlocks }) => (
     <Heading as="h3">Suggested focus blocks</Heading>
     {focusBlocks.blocks.map((block) => (
       <Text key={block.start}>
-        {block.start}–{block.end}{' '}
+        <Strong>
+          {block.start}–{block.end}
+        </Strong>{' '}
         {focusBlocks.basedOnData
           ? '— quietest in your last 2 weeks'
           : '— default suggestion, not much data yet'}
@@ -143,7 +216,9 @@ const LastWeekSection = ({ me, meLastWeek }) => (
     {meLastWeek.hasData ? (
       <>
         <Text>Last week score: {meLastWeek.score}/100</Text>
-        <Text>Change: {formatChange(me.totals.score - meLastWeek.score)}</Text>
+        <Text>
+          Change: <Strong>{formatChange(me.totals.score - meLastWeek.score)}</Strong>
+        </Text>
       </>
     ) : (
       <Text>No data for last week yet.</Text>
