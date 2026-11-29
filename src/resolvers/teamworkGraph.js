@@ -106,7 +106,8 @@ const fetchTeamMemberAccountIds = async (teamAri) => {
  * field we ask GraphQL introspection which of the likely names exists.
  */
 const findGoalTitleField = async () => {
-  const data = await queryGraph('query { __type(name: "AtlassianGoal") { fields { name } } }');
+  // Every Teamwork Graph operation must be named like `<company>_<operation>`.
+  const data = await queryGraph('query focusGuard_goalFields { __type(name: "AtlassianGoal") { fields { name } } }');
   const names = ((data.__type && data.__type.fields) || []).map((field) => field.name);
   return ['name', 'title', 'displayName'].find((candidate) => names.includes(candidate)) || null;
 };
@@ -144,23 +145,30 @@ export const fetchTeamworkGraph = async (accountId) => {
   const userAri = userAriFromAccountId(accountId);
   const result = { teams: [], goals: { count: 0, titles: [] } };
 
-  try {
-    const teams = await fetchViewerTeams(userAri);
-    for (const team of teams) {
-      result.teams.push({
-        name: team.displayName || 'Unnamed team',
-        memberAccountIds: await fetchTeamMemberAccountIds(team.id),
-      });
+  // Teams and goals are independent, so fetch them at the same time. Inside the
+  // teams part, the member lists of the (up to 3) teams are also fetched in
+  // parallel. This keeps the whole function well under Forge's 25 second limit.
+  const loadTeams = async () => {
+    try {
+      const teams = await fetchViewerTeams(userAri);
+      result.teams = await Promise.all(
+        teams.map(async (team) => ({
+          name: team.displayName || 'Unnamed team',
+          memberAccountIds: await fetchTeamMemberAccountIds(team.id),
+        }))
+      );
+    } catch (error) {
+      console.error('Teamwork Graph teams failed', error);
     }
-  } catch (error) {
-    console.error('Teamwork Graph teams failed', error);
-  }
-
-  try {
-    result.goals = await fetchViewerGoals(userAri);
-  } catch (error) {
-    console.error('Teamwork Graph goals failed', error);
-  }
+  };
+  const loadGoals = async () => {
+    try {
+      result.goals = await fetchViewerGoals(userAri);
+    } catch (error) {
+      console.error('Teamwork Graph goals failed', error);
+    }
+  };
+  await Promise.all([loadTeams(), loadGoals()]);
 
   console.log(
     `Teamwork Graph probe: teams=${result.teams.length}, members per team=[${result.teams

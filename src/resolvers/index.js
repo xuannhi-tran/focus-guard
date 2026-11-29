@@ -18,6 +18,9 @@ const WINDOW_DAYS = 14;
 // Length of one "week" in the overview (this week vs last week).
 const WEEK_DAYS = 7;
 
+// Longest we wait for the Teamwork Graph before showing the gadget without it.
+const GRAPH_TIMEOUT_MS = 8000;
+
 // Page size for the issue search (the maximum the spec asks for).
 const SEARCH_PAGE_SIZE = 100;
 
@@ -147,7 +150,12 @@ resolver.define('getFocusOverview', async () => {
     // 1b. Start the Teamwork Graph calls now so they run while Jira is searched.
     //     This promise never rejects: any graph problem becomes `null`, and the
     //     rest of the overview is returned unchanged (spec 05).
-    const graphPromise = fetchTeamworkGraph(me.accountId).catch((error) => {
+    //     It also gives up after GRAPH_TIMEOUT_MS so a slow graph can never push
+    //     the function past Forge's 25 second limit.
+    const graphPromise = Promise.race([
+      fetchTeamworkGraph(me.accountId),
+      new Promise((resolve) => setTimeout(() => resolve(null), GRAPH_TIMEOUT_MS)),
+    ]).catch((error) => {
       console.error('Teamwork Graph unavailable', error);
       return null;
     });
