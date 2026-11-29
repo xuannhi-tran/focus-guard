@@ -4,14 +4,17 @@ modules:
       title: focus-guard
       description: My Focus - your weekly Jira fragmentation score.
       thumbnail: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
-      resource: main-resource
-      render: native
+      resource: gadget-resource
       resolver:
         function: resolver
   function:
     - key: resolver
       handler: index.handler
 resources:
+  # Custom UI build output (run `npm run build` in static/gadget first).
+  - key: gadget-resource
+    path: static/gadget/build
+  # Old UI Kit gadget: unused now, kept as the rollback path.
   - key: main-resource
     path: src/frontend/index.jsx
 permissions:
