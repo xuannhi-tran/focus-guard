@@ -66,7 +66,7 @@ const formatChange = (diff) => {
 const HIGH_FRAGMENTATION_CONTEXTS = 5;
 
 /** My Focus section: spec 01 lines plus the spec 03 fragmentation alert. */
-const MyFocus = ({ me, focusBlocks }) => {
+const MyFocus = ({ me, focusBlocks, goals }) => {
   if (!me.days || me.days.length === 0) {
     return <Text>No Jira activity in the last 7 days.</Text>;
   }
@@ -111,6 +111,12 @@ const MyFocus = ({ me, focusBlocks }) => {
         <Stat value={weekContexts.size} label="contexts" />
         <Stat value={formatHoursMinutes(totals.lostMinutes)} label="lost" />
       </Inline>
+      {/* Spec 05: only rendered when the Teamwork Graph returned goals. */}
+      {goals && goals.count > 0 && goals.titles.length > 0 && (
+        <Text>
+          Your work this week spans {goals.count} goals: {goals.titles.join(', ')}.
+        </Text>
+      )}
       <Text>
         Estimated focus lost: {formatHoursMinutes(totals.lostMinutes)} ({totals.switches} switches)
       </Text>
@@ -192,6 +198,51 @@ const TeamSection = ({ team }) => (
   </Stack>
 );
 
+/**
+ * Spec 05: one block per Teamwork Graph team the viewer belongs to (max 3),
+ * with the same aggregate lines as the Team section. Team totals only.
+ */
+const MyTeamsSection = ({ teamGraph }) => {
+  const teams = (teamGraph && teamGraph.teams) || [];
+  // No team data: one plain line, never an empty heading.
+  if (teams.length === 0) {
+    return <Text>No team data in Teamwork Graph yet.</Text>;
+  }
+
+  return (
+    <Stack space="space.200">
+      <Heading as="h3">My teams</Heading>
+      {teams.map((team) => (
+        <Stack key={team.name} space="space.100">
+          <Text>
+            <Strong>{team.name}</Strong>
+          </Text>
+          {team.memberCount === 0 ? (
+            <Text>No team activity this week.</Text>
+          ) : (
+            <>
+              <Text>Members active: {team.memberCount}</Text>
+              <Text>Average score: {team.averageScore}/100</Text>
+              <ProgressBar
+                value={team.averageScore / 100}
+                appearance={PROGRESS_APPEARANCE[scoreLabel(team.averageScore)]}
+                ariaLabel={`${team.name} average score ${team.averageScore} out of 100`}
+              />
+              <Text>Total switches: {team.totalSwitches}</Text>
+              <Text>Estimated focus lost: {formatHoursMinutes(team.totalLostMinutes)}</Text>
+              <Inline space="space.100" shouldWrap>
+                <Lozenge appearance="danger">High {team.bandCounts.high}</Lozenge>
+                <Lozenge appearance="warning">Moderate {team.bandCounts.moderate}</Lozenge>
+                <Lozenge appearance="success">Low {team.bandCounts.low}</Lozenge>
+              </Inline>
+            </>
+          )}
+        </Stack>
+      ))}
+    </Stack>
+  );
+};
+
 /** Two suggested 2-hour focus blocks. */
 const FocusBlocksSection = ({ focusBlocks }) => (
   <Stack space="space.100">
@@ -247,12 +298,13 @@ const View = () => {
     return <Text>{data.error}</Text>;
   }
 
-  const { me, meLastWeek, team, focusBlocks } = data;
+  const { me, meLastWeek, team, focusBlocks, teamGraph } = data;
 
   return (
     <Stack space="space.200">
-      <MyFocus me={me} focusBlocks={focusBlocks} />
+      <MyFocus me={me} focusBlocks={focusBlocks} goals={teamGraph && teamGraph.goals} />
       <TeamSection team={team} />
+      <MyTeamsSection teamGraph={teamGraph} />
       <FocusBlocksSection focusBlocks={focusBlocks} />
       <LastWeekSection me={me} meLastWeek={meLastWeek} />
     </Stack>

@@ -1,6 +1,7 @@
 import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
 import { buildFocusOverview, isoDateInTimeZone, shiftIsoDate } from './focus';
+import { fetchTeamworkGraph } from './teamworkGraph';
 
 /*
  * Backend for the Focus Guard dashboard gadget.
@@ -143,6 +144,14 @@ resolver.define('getFocusOverview', async () => {
     const weekStart = shiftIsoDate(weekEnd, -(WEEK_DAYS - 1));
     const cutoff = new Date(now.getTime() - WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
+    // 1b. Start the Teamwork Graph calls now so they run while Jira is searched.
+    //     This promise never rejects: any graph problem becomes `null`, and the
+    //     rest of the overview is returned unchanged (spec 05).
+    const graphPromise = fetchTeamworkGraph(me.accountId).catch((error) => {
+      console.error('Teamwork Graph unavailable', error);
+      return null;
+    });
+
     // 2. Issues updated in the window, each with its full changelog.
     const issues = await searchRecentIssues();
     for (const issue of issues) {
@@ -157,6 +166,7 @@ resolver.define('getFocusOverview', async () => {
       weekStart,
       weekEnd,
       cutoff,
+      graph: await graphPromise,
     });
   } catch (error) {
     console.error('getFocusOverview failed', error);
