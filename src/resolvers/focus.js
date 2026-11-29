@@ -267,6 +267,36 @@ const buildFocusBlocks = (events) => {
 };
 
 /**
+ * Spec 05: per-team aggregates for the viewer's Teamwork Graph teams.
+ *
+ * Reuses buildTeamSummary, but only on events written by that team's members.
+ * PRIVACY: account ids are used to filter and are NOT part of the result.
+ * Returns null when the graph gave us nothing, so the gadget can say so.
+ */
+const buildTeamGraph = ({ graph, events, weekStart, weekEnd }) => {
+  if (!graph || (graph.teams.length === 0 && graph.goals.count === 0)) {
+    return null;
+  }
+  const teams = graph.teams.map((team) => {
+    const members = new Set(team.memberAccountIds);
+    const summary = buildTeamSummary({
+      events: events.filter((e) => members.has(e.authorAccountId)),
+      weekStart,
+      weekEnd,
+    });
+    return {
+      name: team.name,
+      memberCount: summary.memberCount,
+      averageScore: summary.averageScore,
+      totalSwitches: summary.totalSwitches,
+      totalLostMinutes: summary.totalLostMinutes,
+      bandCounts: summary.bandCounts,
+    };
+  });
+  return { teams, goals: { count: graph.goals.count, titles: graph.goals.titles } };
+};
+
+/**
  * Build the whole overview from the 14-day issue list.
  *
  * @param {object} input
@@ -276,8 +306,10 @@ const buildFocusBlocks = (events) => {
  * @param {string} input.weekStart   first day of THIS week, YYYY-MM-DD
  * @param {string} input.weekEnd     last day of this week (today), YYYY-MM-DD
  * @param {Date}   input.cutoff      events before this instant are ignored (now - 14 days)
+ * @param {object} [input.graph]     optional Teamwork Graph data (spec 05):
+ *                                   { teams: [{ name, memberAccountIds }], goals: { count, titles } }
  */
-export const buildFocusOverview = ({ accountId, displayName, issues, weekStart, weekEnd, cutoff }) => {
+export const buildFocusOverview = ({ accountId, displayName, issues, weekStart, weekEnd, cutoff, graph }) => {
   const lastWeekStart = shiftIsoDate(weekStart, -7);
   const lastWeekEnd = shiftIsoDate(weekStart, -1);
 
@@ -302,5 +334,6 @@ export const buildFocusOverview = ({ accountId, displayName, issues, weekStart, 
     },
     team: buildTeamSummary({ events: thisWeekEvents, weekStart, weekEnd }),
     focusBlocks: { blocks: focus.blocks, basedOnData: focus.basedOnData },
+    teamGraph: buildTeamGraph({ graph, events: thisWeekEvents, weekStart, weekEnd }),
   };
 };
