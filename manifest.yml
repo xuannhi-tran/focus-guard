@@ -14,9 +14,6 @@ resources:
   # Custom UI build output (run `npm run build` in static/gadget first).
   - key: gadget-resource
     path: static/gadget/build
-  # Old UI Kit gadget: unused now, kept as the rollback path.
-  - key: main-resource
-    path: src/frontend/index.jsx
 permissions:
   scopes:
     - read:jira-work
