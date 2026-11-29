@@ -9,6 +9,10 @@ import ForgeReconciler, {
   SectionMessage,
   Stack,
   Strong,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   Text,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -77,6 +81,9 @@ const MyFocus = ({ me, focusBlocks, goals }) => {
   const weekContexts = new Set(me.days.flatMap((day) => day.contexts));
   // The resolver returns days oldest first; show the most recent day first.
   const daysNewestFirst = [...me.days].reverse();
+  // A day with at least one event touches at least one context; quiet days touch none.
+  const activeDays = daysNewestFirst.filter((day) => day.contexts.length > 0);
+  const quietDayCount = me.days.length - activeDays.length;
 
   // Spec 03: days that touched 5+ contexts (newest first, like the list below).
   const highDays = daysNewestFirst.filter((day) => day.contexts.length >= HIGH_FRAGMENTATION_CONTEXTS);
@@ -117,9 +124,6 @@ const MyFocus = ({ me, focusBlocks, goals }) => {
           Your work this week spans {goals.count} goals: {goals.titles.join(', ')}.
         </Text>
       )}
-      <Text>
-        Estimated focus lost: {formatHoursMinutes(totals.lostMinutes)} ({totals.switches} switches)
-      </Text>
       {highDays.length > 0 && (
         <SectionMessage appearance="warning">
           {todayIsHigh && (
@@ -151,11 +155,13 @@ const MyFocus = ({ me, focusBlocks, goals }) => {
         height={200}
         hideMenu
       />
-      {daysNewestFirst.map((day) => (
+      {/* Text lines only for days with activity; quiet days are summed up in one line. */}
+      {activeDays.map((day) => (
         <Text key={day.date}>
           {day.date} — {day.contexts.length} contexts, {day.switches} switches, {day.lostMinutes} min lost
         </Text>
       ))}
+      {quietDayCount > 0 && <Text>{quietDayCount} quiet days with no activity.</Text>}
       <Text size="small">
         <Em>
           Estimate only: each switch is counted as 23 min of lost focus (UC Irvine average), not measured.
@@ -165,80 +171,74 @@ const MyFocus = ({ me, focusBlocks, goals }) => {
   );
 };
 
-/** Team section: aggregates only, never names or per-person rows. */
-const TeamSection = ({ team }) => (
-  <Stack space="space.100">
-    <Heading as="h3">Team this week</Heading>
-    {team.memberCount === 0 ? (
-      <Text>No team activity this week.</Text>
-    ) : (
-      <>
-        <Text>Members active: {team.memberCount}</Text>
-        <Text>Average score: {team.averageScore}/100</Text>
-        <ProgressBar
-          value={team.averageScore / 100}
-          appearance={PROGRESS_APPEARANCE[scoreLabel(team.averageScore)]}
-          ariaLabel={`Team average score ${team.averageScore} out of 100`}
-        />
-        <Text>Total switches: {team.totalSwitches}</Text>
-        <Text>Estimated focus lost: {formatHoursMinutes(team.totalLostMinutes)}</Text>
+/**
+ * Aggregate lines for one group of people: either everyone active on the site
+ * or one Teamwork Graph team. Team totals only, never names or per-person rows.
+ * `showBandCounts` adds the "High / Moderate / Low" text line (Everyone tab only,
+ * exactly as the old Team section showed it); `showPrivacyNote` adds the note.
+ */
+const TeamStats = ({ group, label, showBandCounts, showPrivacyNote }) => {
+  if (group.memberCount === 0) {
+    return <Text>No team activity this week.</Text>;
+  }
+  return (
+    <Stack space="space.100">
+      <Text>Members active: {group.memberCount}</Text>
+      <Text>Average score: {group.averageScore}/100</Text>
+      <ProgressBar
+        value={group.averageScore / 100}
+        appearance={PROGRESS_APPEARANCE[scoreLabel(group.averageScore)]}
+        ariaLabel={`${label} average score ${group.averageScore} out of 100`}
+      />
+      <Text>Total switches: {group.totalSwitches}</Text>
+      <Text>Estimated focus lost: {formatHoursMinutes(group.totalLostMinutes)}</Text>
+      {showBandCounts && (
         <Text>
-          High / Moderate / Low: {team.bandCounts.high} / {team.bandCounts.moderate} / {team.bandCounts.low}
+          High / Moderate / Low: {group.bandCounts.high} / {group.bandCounts.moderate} / {group.bandCounts.low}
         </Text>
-        <Inline space="space.100" shouldWrap>
-          <Lozenge appearance="danger">High {team.bandCounts.high}</Lozenge>
-          <Lozenge appearance="warning">Moderate {team.bandCounts.moderate}</Lozenge>
-          <Lozenge appearance="success">Low {team.bandCounts.low}</Lozenge>
-        </Inline>
+      )}
+      <Inline space="space.100" shouldWrap>
+        <Lozenge appearance="danger">High {group.bandCounts.high}</Lozenge>
+        <Lozenge appearance="warning">Moderate {group.bandCounts.moderate}</Lozenge>
+        <Lozenge appearance="success">Low {group.bandCounts.low}</Lozenge>
+      </Inline>
+      {showPrivacyNote && (
         <Text size="small">
           <Em>Team totals only — no individual scores are shown.</Em>
         </Text>
-      </>
-    )}
-  </Stack>
-);
+      )}
+    </Stack>
+  );
+};
 
 /**
- * Spec 05: one block per Teamwork Graph team the viewer belongs to (max 3),
- * with the same aggregate lines as the Team section. Team totals only.
+ * One "Team" section with a tab per group: "Everyone" first, then up to 3
+ * Teamwork Graph teams (spec 05). With no graph teams only "Everyone" shows.
  */
-const MyTeamsSection = ({ teamGraph }) => {
+const TeamSection = ({ team, teamGraph }) => {
+  // Index of the selected tab (0 = Everyone). Frontend state only.
+  const [selectedTab, setSelectedTab] = useState(0);
   const teams = (teamGraph && teamGraph.teams) || [];
-  // No team data: one plain line, never an empty heading.
-  if (teams.length === 0) {
-    return <Text>No team data in Teamwork Graph yet.</Text>;
-  }
 
   return (
-    <Stack space="space.200">
-      <Heading as="h3">My teams</Heading>
-      {teams.map((team) => (
-        <Stack key={team.name} space="space.100">
-          <Text>
-            <Strong>{team.name}</Strong>
-          </Text>
-          {team.memberCount === 0 ? (
-            <Text>No team activity this week.</Text>
-          ) : (
-            <>
-              <Text>Members active: {team.memberCount}</Text>
-              <Text>Average score: {team.averageScore}/100</Text>
-              <ProgressBar
-                value={team.averageScore / 100}
-                appearance={PROGRESS_APPEARANCE[scoreLabel(team.averageScore)]}
-                ariaLabel={`${team.name} average score ${team.averageScore} out of 100`}
-              />
-              <Text>Total switches: {team.totalSwitches}</Text>
-              <Text>Estimated focus lost: {formatHoursMinutes(team.totalLostMinutes)}</Text>
-              <Inline space="space.100" shouldWrap>
-                <Lozenge appearance="danger">High {team.bandCounts.high}</Lozenge>
-                <Lozenge appearance="warning">Moderate {team.bandCounts.moderate}</Lozenge>
-                <Lozenge appearance="success">Low {team.bandCounts.low}</Lozenge>
-              </Inline>
-            </>
-          )}
-        </Stack>
-      ))}
+    <Stack space="space.100">
+      <Heading as="h3">Team</Heading>
+      <Tabs id="team-tabs" selected={selectedTab} onChange={(index) => setSelectedTab(index)}>
+        <TabList>
+          <Tab>Everyone</Tab>
+          {teams.map((graphTeam) => (
+            <Tab key={graphTeam.name}>{graphTeam.name}</Tab>
+          ))}
+        </TabList>
+        <TabPanel>
+          <TeamStats group={team} label="Team" showBandCounts showPrivacyNote />
+        </TabPanel>
+        {teams.map((graphTeam) => (
+          <TabPanel key={graphTeam.name}>
+            <TeamStats group={graphTeam} label={graphTeam.name} />
+          </TabPanel>
+        ))}
+      </Tabs>
     </Stack>
   );
 };
@@ -303,8 +303,7 @@ const View = () => {
   return (
     <Stack space="space.200">
       <MyFocus me={me} focusBlocks={focusBlocks} goals={teamGraph && teamGraph.goals} />
-      <TeamSection team={team} />
-      <MyTeamsSection teamGraph={teamGraph} />
+      <TeamSection team={team} teamGraph={teamGraph} />
       <FocusBlocksSection focusBlocks={focusBlocks} />
       <LastWeekSection me={me} meLastWeek={meLastWeek} />
     </Stack>
