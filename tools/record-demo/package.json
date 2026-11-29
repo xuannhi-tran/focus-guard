@@ -1,0 +1,12 @@
+{
+  "name": "focus-guard-record-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Records raw, silent demo footage of Focus Guard in real Jira (Playwright).",
+  "scripts": {
+    "record": "node record.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}
