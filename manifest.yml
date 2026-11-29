@@ -7,6 +7,20 @@ modules:
       resource: gadget-resource
       resolver:
         function: resolver
+  # New-style dashboards ("Add widget"). It reuses the same Custom UI app as
+  # the gadget above; only the edit view is a separate (minimal) app.
+  dashboards:widget:
+    - key: focus-guard-widget
+      title: Focus Guard
+      description: My Focus - your weekly Jira fragmentation score.
+      thumbnail: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      resource: gadget-resource
+      resolver:
+        function: resolver
+      edit:
+        resource: widget-edit-resource
+        resolver:
+          function: resolver
   function:
     - key: resolver
       handler: index.handler
@@ -14,6 +28,9 @@ resources:
   # Custom UI build output (run `npm run build` in static/gadget first).
   - key: gadget-resource
     path: static/gadget/build
+  # Minimal widget edit view (run `npm run build` in static/widget-edit first).
+  - key: widget-edit-resource
+    path: static/widget-edit/build
 permissions:
   scopes:
     - read:jira-work
