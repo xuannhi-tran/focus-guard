@@ -30,8 +30,11 @@ const formatChange = (diff) => {
   return 'no change';
 };
 
-/** My Focus section: unchanged from spec 01 (same lines, note and empty state). */
-const MyFocus = ({ me }) => {
+/** A day touching this many distinct contexts or more counts as highly fragmented. */
+const HIGH_FRAGMENTATION_CONTEXTS = 5;
+
+/** My Focus section: spec 01 lines plus the spec 03 fragmentation alert. */
+const MyFocus = ({ me, focusBlocks }) => {
   if (!me.days || me.days.length === 0) {
     return <Text>No Jira activity in the last 7 days.</Text>;
   }
@@ -39,6 +42,14 @@ const MyFocus = ({ me }) => {
   const { totals } = me;
   // The resolver returns days oldest first; show the most recent day first.
   const daysNewestFirst = [...me.days].reverse();
+
+  // Spec 03: days that touched 5+ contexts (newest first, like the list below).
+  const highDays = daysNewestFirst.filter((day) => day.contexts.length >= HIGH_FRAGMENTATION_CONTEXTS);
+  // Today is the last day of the week window, i.e. the first of the reversed list.
+  const today = daysNewestFirst[0];
+  const todayIsHigh = highDays.includes(today);
+  // Only suggest a block when the backend actually returned one.
+  const firstBlock = focusBlocks && focusBlocks.blocks && focusBlocks.blocks[0];
 
   return (
     <Stack space="space.100">
@@ -51,6 +62,28 @@ const MyFocus = ({ me }) => {
       <Text>
         Estimated focus lost: {formatHoursMinutes(totals.lostMinutes)} ({totals.switches} switches)
       </Text>
+      {highDays.length > 0 && (
+        <Stack space="space.050">
+          {todayIsHigh && (
+            <Text>
+              <Strong>
+                High fragmentation today: you have touched {today.contexts.length} contexts. Consider a focus
+                block to protect the rest of your day.
+              </Strong>
+            </Text>
+          )}
+          {highDays.map((day) => (
+            <Text key={day.date}>
+              {day.date} — {day.contexts.length} contexts touched. High fragmentation day.
+            </Text>
+          ))}
+          {firstBlock && (
+            <Text>
+              Suggested focus block: {firstBlock.start}–{firstBlock.end}.
+            </Text>
+          )}
+        </Stack>
+      )}
       {daysNewestFirst.map((day) => (
         <Text key={day.date}>
           {day.date} — {day.contexts.length} contexts, {day.switches} switches, {day.lostMinutes} min lost
@@ -143,7 +176,7 @@ const View = () => {
 
   return (
     <Stack space="space.200">
-      <MyFocus me={me} />
+      <MyFocus me={me} focusBlocks={focusBlocks} />
       <TeamSection team={team} />
       <FocusBlocksSection focusBlocks={focusBlocks} />
       <LastWeekSection me={me} meLastWeek={meLastWeek} />
