@@ -2,21 +2,22 @@ modules:
   jira:dashboardGadget:
     - key: focus-guard-dashboard-gadget-ui-kit-2-hello-world-gadget
       title: focus-guard
-      description: A hello world dashboard gadget.
+      description: My Focus - your weekly Jira fragmentation score.
       thumbnail: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
       resource: main-resource
       render: native
       resolver:
         function: resolver
-      edit:
-        resource: main-resource
-        render: native
   function:
     - key: resolver
       handler: index.handler
 resources:
   - key: main-resource
     path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
 app:
   runtime:
     name: nodejs24.x
